@@ -2,42 +2,39 @@
 <html lang="en-NZ">
 <head>
 <meta charset="utf-8">
-<title>Card test sheet</title>
+<title>Hitster cards</title>
 <style>
 @page{size:A4 portrait;margin:0}
 *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{margin:0;font-family:"Avenir Next",system-ui,sans-serif}
-#msg{padding:12px;text-align:center}
-.page{width:210mm;height:296mm;padding:15mm;break-after:page;margin:0 auto}
+#panel{padding:16px;max-width:800px;margin:auto}
+.page{width:210mm;height:296mm;padding:15mm;break-after:page;margin:0 auto;overflow:hidden}
 .grid{display:grid;grid-template-columns:repeat(3,60mm);grid-auto-rows:60mm}
 .back{direction:rtl}
-.card{outline:.2mm dashed #999;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:5mm;text-align:center}
-.song{font-weight:700;font-size:12pt}
+.card{outline:.2mm dashed #999;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:4mm;text-align:center;overflow:hidden}
+.song{font-weight:700;font-size:11pt}
 .year{font-weight:800;font-size:40pt;line-height:1}
-.band{font-size:11pt}
+.band{font-size:10pt}
 .back .card{justify-content:center}
 .back svg{width:40mm;height:40mm}
-.tokens{display:flex;gap:5mm;margin-top:15mm}
-.token{width:25mm;height:25mm;border-radius:50%;background:#2b1155;color:#ffcc33;display:grid;place-items:center;font-size:22pt}
-@media print{#msg{display:none}}
+.tokens{display:grid;grid-template-columns:repeat(5,30mm);gap:6mm;justify-content:center}
+.token{width:30mm;height:30mm;border-radius:50%;background:#2b1155;color:#ffcc33;display:grid;place-items:center;font-size:28pt}
+@media print{#panel{display:none}}
 </style>
 </head>
 <body>
-<div id="msg">Loading songs…</div>
-<section class="page"><div class="grid" id="fronts"></div><div class="tokens" id="tokens"></div></section>
-<section class="page"><div class="grid back" id="backs"></div></section>
+<div id="panel"><h2 id="msg">Loading…</h2><ol id="flags"></ol></div>
+<div id="pages"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 <script>
 const CLIENT_ID = '6a81380ff4c546cb8776af32eb9e162e';
-const songs = [
-  ['Hey Jude','The Beatles',1968,'#ffd166'],
-  ['Dancing Queen','ABBA',1976,'#f4a261'],
-  ['Billie Jean','Michael Jackson',1982,'#ef9ac0'],
-  ['Mr. Brightside','The Killers',2003,'#8ecae6'],
-  ['Blinding Lights','The Weeknd',2019,'#b7e4a8']
-];
+const COLOURS = {1940:'#d9d9d9',1950:'#d9d9d9',1960:'#ffd166',1970:'#f4a261',1980:'#ef9ac0',1990:'#c7b3f5',2000:'#8ecae6',2010:'#7fd8c9',2020:'#b7e4a8'};
 const $ = id => document.getElementById(id);
+const wait = s => new Promise(r => setTimeout(r, s * 1000));
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const norm = s => s.normalize('NFD').replace(/\(.*?\)| - .*$/g,'').toLowerCase().replace(/&/g,'and').replace(/[^a-z0-9]/g,'');
 
 async function token() {
   if (Date.now() < +localStorage.getItem('expires')) return localStorage.getItem('access');
@@ -51,22 +48,66 @@ async function token() {
   return d.access_token;
 }
 
+async function find(song, artist) {
+  const url = 'https://api.spotify.com/v1/search?type=track&limit=10&q=' + encodeURIComponent(song + ' ' + artist.split(/ ft\. |,| & /)[0]);
+  for (let tries = 0; tries < 6; tries++) {
+    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + await token() } });
+    if (r.status === 429) {
+      const s = +r.headers.get('Retry-After') || 30;
+      if (s > 120) break;
+      $('msg').textContent = `Spotify asked us to slow down. Waiting ${s}s…`;
+      await wait(s); continue;
+    }
+    if (!r.ok) throw new Error('Spotify error ' + r.status + '. Log in again on the scanner page.');
+    const items = (await r.json()).tracks.items;
+    const who = norm(artist.split(/ ft\. |,| & /)[0]);
+    const good = items.filter(t => norm(t.name) === norm(song) && t.artists.some(a => norm(a.name).includes(who))
+      && !/karaoke|tribute|live|remix|instrumental/i.test(t.name.replace(song, '')));
+    const t = good[0] || items[0];
+    if (!t) return null;
+    return { uri: t.uri, sure: !!good[0], name: t.name, by: t.artists[0].name,
+      first: Math.min(...(good.length ? good : [t]).map(x => +x.album.release_date.slice(0,4))) };
+  }
+  throw new Error('Spotify has paused requests. Progress is saved, so reload this page later.');
+}
+
+function sheet(html) { $('pages').insertAdjacentHTML('beforeend', `<section class="page">${html}</section>`); }
+
 (async () => {
   try {
-    const t = await token();
-    for (const [song, band, year, colour] of songs) {
-      const r = await fetch('https://api.spotify.com/v1/search?type=track&limit=1&q=' + encodeURIComponent(song + ' ' + band),
-        { headers: { Authorization: 'Bearer ' + t } });
-      if (!r.ok) throw new Error('Spotify error ' + r.status + '. Log in again on the scanner page.');
-      const uri = (await r.json()).tracks.items[0].uri;
-      $('fronts').insertAdjacentHTML('beforeend',
-        `<div class="card" style="background:${colour}"><div class="song">${song}</div><div class="year">${year}</div><div class="band">${band}</div></div>`);
-      const qr = qrcode(0, 'M'); qr.addData(uri); qr.make();
-      $('backs').insertAdjacentHTML('beforeend',
-        `<div class="card">${qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true })}</div>`);
+    const res = await fetch('songs.csv', { cache: 'no-store' });
+    if (!res.ok) throw new Error('songs.csv is not in the repo yet.');
+    const rows = Papa.parse(await res.text(), { header: true, skipEmptyLines: true }).data;
+    const cache = JSON.parse(localStorage.getItem('matches') || '{}');
+    const cards = [];
+    for (const [i, row] of rows.entries()) {
+      const { year, song, artist } = row;
+      const id = (row.link || '').match(/track[\/:](\w{22})/);
+      const key = song + '|' + artist;
+      let m = id ? { uri: 'spotify:track:' + id[1], sure: true } : cache[key];
+      if (!m) {
+        $('msg').textContent = `Matching ${i + 1} of ${rows.length}…`;
+        m = await find(song, artist);
+        if (m) { cache[key] = m; localStorage.setItem('matches', JSON.stringify(cache)); }
+        await wait(0.5);
+      }
+      const why = !m ? 'not found' : !m.sure ? `check the match: Spotify gave “${m.name}” by ${m.by}`
+        : m.first < +year ? `check the year: Spotify has a release from ${m.first}` : '';
+      if (why) $('flags').insertAdjacentHTML('beforeend', `<li>${esc(song)}, ${esc(artist)} (${esc(year)}): ${esc(why)}</li>`);
+      if (m) cards.push({ ...row, uri: m.uri });
     }
-    $('tokens').innerHTML = '<div class="token">♪</div>'.repeat(6);
-    $('msg').textContent = 'Ready. Press Cmd + P.';
+    for (let i = 0; i < cards.length; i += 12) {
+      const group = cards.slice(i, i + 12);
+      sheet('<div class="grid">' + group.map(c =>
+        `<div class="card" style="background:${COLOURS[Math.floor(c.year / 10) * 10]}"><div class="song">${esc(c.song)}</div><div class="year">${esc(c.year)}</div><div class="band">${esc(c.artist)}</div></div>`).join('') + '</div>');
+      sheet('<div class="grid back">' + group.map(c => {
+        const qr = qrcode(0, 'M'); qr.addData(c.uri); qr.make();
+        return `<div class="card">${qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true })}</div>`;
+      }).join('') + '</div>');
+    }
+    sheet('<div class="tokens">' + '<div class="token">♪</div>'.repeat(30) + '</div>');
+    sheet('');
+    $('msg').textContent = `${cards.length} cards ready. ${$('flags').children.length} to check.`;
   } catch (e) { $('msg').textContent = e.message; }
 })();
 </script>
