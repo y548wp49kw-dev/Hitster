@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<title>Card test sheet</title>
+<style>
+@page{size:A4 portrait;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;font-family:"Avenir Next",system-ui,sans-serif}
+#msg{padding:12px;text-align:center}
+.page{width:210mm;height:296mm;padding:15mm;break-after:page;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(3,60mm);grid-auto-rows:60mm}
+.back{direction:rtl}
+.card{outline:.2mm dashed #999;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:5mm;text-align:center}
+.song{font-weight:700;font-size:12pt}
+.year{font-weight:800;font-size:40pt;line-height:1}
+.band{font-size:11pt}
+.back .card{justify-content:center}
+.back svg{width:40mm;height:40mm}
+.tokens{display:flex;gap:5mm;margin-top:15mm}
+.token{width:25mm;height:25mm;border-radius:50%;background:#2b1155;color:#ffcc33;display:grid;place-items:center;font-size:22pt}
+@media print{#msg{display:none}}
+</style>
+</head>
+<body>
+<div id="msg">Loading songs…</div>
+<section class="page"><div class="grid" id="fronts"></div><div class="tokens" id="tokens"></div></section>
+<section class="page"><div class="grid back" id="backs"></div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+const CLIENT_ID = '6a81380ff4c546cb8776af32eb9e162e';
+const songs = [
+  ['Hey Jude','The Beatles',1968,'#ffd166'],
+  ['Dancing Queen','ABBA',1976,'#f4a261'],
+  ['Billie Jean','Michael Jackson',1982,'#ef9ac0'],
+  ['Mr. Brightside','The Killers',2003,'#8ecae6'],
+  ['Blinding Lights','The Weeknd',2019,'#b7e4a8']
+];
+const $ = id => document.getElementById(id);
+
+async function token() {
+  if (Date.now() < +localStorage.getItem('expires')) return localStorage.getItem('access');
+  const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', body: new URLSearchParams({
+    client_id: CLIENT_ID, grant_type: 'refresh_token', refresh_token: localStorage.getItem('refresh') }) });
+  if (!r.ok) throw new Error('Open the scanner page, log in, then reload this one.');
+  const d = await r.json();
+  if (d.refresh_token) localStorage.setItem('refresh', d.refresh_token);
+  localStorage.setItem('access', d.access_token);
+  localStorage.setItem('expires', Date.now() + (d.expires_in - 60) * 1000);
+  return d.access_token;
+}
+
+(async () => {
+  try {
+    const t = await token();
+    for (const [song, band, year, colour] of songs) {
+      const r = await fetch('https://api.spotify.com/v1/search?type=track&limit=1&q=' + encodeURIComponent(song + ' ' + band),
+        { headers: { Authorization: 'Bearer ' + t } });
+      if (!r.ok) throw new Error('Spotify error ' + r.status + '. Log in again on the scanner page.');
+      const uri = (await r.json()).tracks.items[0].uri;
+      $('fronts').insertAdjacentHTML('beforeend',
+        `<div class="card" style="background:${colour}"><div class="song">${song}</div><div class="year">${year}</div><div class="band">${band}</div></div>`);
+      const qr = qrcode(0, 'M'); qr.addData(uri); qr.make();
+      $('backs').insertAdjacentHTML('beforeend',
+        `<div class="card">${qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true })}</div>`);
+    }
+    $('tokens').innerHTML = '<div class="token">♪</div>'.repeat(6);
+    $('msg').textContent = 'Ready. Press Cmd + P.';
+  } catch (e) { $('msg').textContent = e.message; }
+})();
+</script>
+</body>
+</html>
