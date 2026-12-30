@@ -122,7 +122,10 @@ async function scan() {
   v.srcObject = stream; $('cam').classList.remove('got'); show('cam'); await v.play();
   (function tick() {
     if (v.videoWidth) {
-      c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0);
+      // read only the clear square: the middle 60% of the square preview
+      const side = Math.round(Math.min(v.videoWidth, v.videoHeight) * 0.6);
+      c.width = c.height = side;
+      x.drawImage(v, (v.videoWidth - side) / 2, (v.videoHeight - side) / 2, side, side, 0, 0, side, side);
       const hit = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
       if (hit && /^spotify:track:\w{22}$/.test(hit.data)) {
         track = hit.data; stream.getTracks().forEach(t => t.stop());
