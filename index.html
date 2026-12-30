@@ -5,35 +5,47 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hitster</title>
 <style>
-body{margin:0;min-height:100dvh;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:20px;padding:24px;box-sizing:border-box;background:#160a30;color:#fff7e8;font-family:"Avenir Next",system-ui,sans-serif;text-align:center}
-button{width:100%;max-width:320px;padding:22px;font:700 1.4rem "Avenir Next",system-ui;border:0;border-radius:999px;background:#ffcc33;color:#160a30}
-button:disabled{opacity:.4}
-video{width:100%;max-width:340px;aspect-ratio:1;object-fit:cover;border-radius:24px}
-#flip{font-size:2.4rem;font-weight:800}
-#record{position:relative;width:230px;height:230px}
-#disc{position:absolute;inset:16px;border-radius:50%;background:repeating-radial-gradient(#000 0 3px,#222 3px 6px)}
-#disc::after{content:"";position:absolute;inset:68px;border-radius:50%;background:linear-gradient(#ffcc33 50%,#ff8a3d 50%)}
-#disc.on{animation:spin 3s linear infinite}
+html,body{margin:0;background:#000}
+body{height:100dvh;display:flex;flex-direction:column;align-items:center;gap:18px;padding:24px 24px calc(24px + env(safe-area-inset-bottom));box-sizing:border-box;color:#f3e9d2;font-family:Georgia,serif;text-align:center}
+#stage{flex:1;width:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:22px;min-height:0}
+button{width:100%;max-width:340px;padding:20px;font:700 1.3rem Georgia,serif;border:0;border-radius:999px;background:#f3e9d2;color:#000}
+button:disabled{opacity:.35}
+#cam{position:relative;width:100%;max-width:340px;aspect-ratio:1;overflow:hidden;border-radius:20px}
+video{width:100%;height:100%;object-fit:cover}
+#cam::after{content:"";position:absolute;inset:20%;border:3px solid #f3e9d2cc;border-radius:16px;box-shadow:0 0 0 100vmax #5559}
+#cam.got::after{border-color:#5cff8a;background:#5cff8a44}
+#flip{font-size:2.3rem}
+#record{position:relative;width:min(280px,78vw);aspect-ratio:1}
+#disc{position:absolute;inset:6%;border-radius:50%;background:conic-gradient(#fff0,#fff2 45deg,#fff0 90deg 180deg,#fff2 225deg,#fff0 270deg),repeating-radial-gradient(#0b0b0b 0 2px,#242424 3px 4px);box-shadow:0 0 0 2px #333}
+#disc::after{content:"★ 33⅓ ★";position:absolute;inset:33%;border-radius:50%;background:radial-gradient(#000 0 5%,#f3e9d2 6% 9%,#8e2b20 10% 80%,#c9a45c 81% 86%,#8e2b20 87%);color:#f3e9d2;font-size:.75rem;display:flex;align-items:flex-end;justify-content:center;padding-bottom:12%}
+#disc.on{animation:spin 1.8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-svg{position:absolute;inset:0;transform:rotate(-90deg);fill:none;stroke-width:8;stroke-linecap:round}
-#year{font-size:4.5rem;font-weight:800;color:#ffcc33;line-height:1}
-#song{font-size:1.5rem;font-weight:700;margin:8px 0}
+svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);fill:none;stroke-width:4;stroke-linecap:round}
+#arm{position:absolute;right:2%;top:0;width:5px;height:55%;background:linear-gradient(90deg,#777,#eee,#777);border-radius:3px;transform-origin:top center;transform:rotate(-4deg);transition:transform .5s}
+#arm::before{content:"";position:absolute;top:-10px;left:-9px;width:23px;height:23px;border-radius:50%;background:#999}
+#arm::after{content:"";position:absolute;bottom:-12px;left:-5px;width:15px;height:26px;border-radius:3px;background:#c9a45c}
+.on~#arm{transform:rotate(26deg)}
+#year{font-size:4rem;color:#c9a45c;line-height:1}
+#song{font-size:1.5rem;margin:8px 0}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
-<button id="login">Log in to Spotify</button>
-<button id="scan" hidden disabled>Scan card</button>
-<video id="video" playsinline muted hidden></video>
-<div id="flip" hidden>Flip phone over</div>
-<div id="record" hidden>
-  <div id="disc"></div>
-  <svg viewBox="0 0 230 230"><circle cx="115" cy="115" r="108" stroke="#ffffff22"/><circle id="ring" cx="115" cy="115" r="108" stroke="#ffcc33"/></svg>
+<div id="stage">
+  <div id="record">
+    <div id="disc"></div>
+    <svg viewBox="0 0 230 230"><circle cx="115" cy="115" r="112" stroke="#ffffff1a"/><circle id="ring" cx="115" cy="115" r="112" stroke="#c9a45c" stroke-dasharray="0 704"/></svg>
+    <div id="arm"></div>
+  </div>
+  <div id="cam" hidden><video id="video" playsinline muted></video></div>
+  <div id="flip" hidden>Flip phone over</div>
+  <div id="answer" hidden><div id="year"></div><div id="song"></div><div id="artist"></div></div>
+  <div id="msg" role="status"></div>
 </div>
-<div id="answer" hidden><div id="year"></div><div id="song"></div><div id="artist"></div></div>
+<button id="login">Log in to Spotify</button>
+<button id="scan" hidden disabled>Play now</button>
 <button id="tap" hidden>Tap to play</button>
-<button id="next" hidden>Next song</button>
-<div id="msg" role="status"></div>
+<button id="next" hidden>Next card</button>
 
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
@@ -41,8 +53,8 @@ const CLIENT_ID = '6a81380ff4c546cb8776af32eb9e162e';
 const REDIRECT = location.origin + location.pathname;
 const $ = id => document.getElementById(id);
 const say = t => $('msg').textContent = t;
-const LENGTH = 20000, C = 2 * Math.PI * 108;
-let player, deviceId, track, round = 0, waiting = false, downSince = 0, onStart, stopTimer, cards = {};
+const LENGTH = 20000, C = 2 * Math.PI * 112;
+let player, deviceId, track, info, round = 0, waiting = false, downSince = 0, poll, cards = {};
 
 async function login() {
   const verifier = [...crypto.getRandomValues(new Uint8Array(48))].map(b => b.toString(16).padStart(2,'0')).join('');
@@ -79,7 +91,7 @@ async function api(path, options = {}) {
 }
 
 function show(...ids) {
-  for (const id of ['scan','video','flip','record','answer','tap','next']) $(id).hidden = !ids.includes(id);
+  for (const id of ['scan','cam','flip','record','answer','tap','next']) $(id).hidden = !ids.includes(id);
 }
 
 window.onSpotifyWebPlaybackSDKReady = () => {
@@ -91,8 +103,7 @@ window.onSpotifyWebPlaybackSDKReady = () => {
   player.addListener('autoplay_failed', () => { $('tap').hidden = false; });
   player.addListener('player_state_changed', st => {
     $('disc').classList.toggle('on', !!st && !st.paused);
-    if (st && !st.paused && onStart) { onStart(); onStart = null; }
-  });
+      });
   player.connect();
 };
 
@@ -101,14 +112,14 @@ async function scan() {
   // iPhones only allow the motion sensor to be requested from a tap
   const motion = window.DeviceOrientationEvent?.requestPermission?.().catch(() => 'denied') ?? Promise.resolve('granted');
   const mine = ++round;
-  clearTimeout(stopTimer); onStart = null; waiting = false; player.pause(); say('');
+  clearInterval(poll); $('ring').style.strokeDasharray = '0 704'; waiting = false; player.pause(); say('');
   try { await navigator.wakeLock.request('screen'); } catch {}
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
-  catch { show('scan'); return say('Allow camera access, then try again.'); }
+  catch { show('record','scan'); return say('Allow camera access, then try again.'); }
   const allowed = await motion === 'granted';
   const v = $('video'), c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
-  v.srcObject = stream; show('video'); await v.play();
+  v.srcObject = stream; $('cam').classList.remove('got'); show('cam'); await v.play();
   (function tick() {
     if (v.videoWidth) {
       c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0);
@@ -116,8 +127,15 @@ async function scan() {
       if (hit && /^spotify:track:\w{22}$/.test(hit.data)) {
         track = hit.data; stream.getTracks().forEach(t => t.stop());
         if (mine !== round) return;
-        if (allowed) { waiting = true; downSince = 0; show('flip'); }
-        else { show('flip','tap'); say('Motion access is off. Tap to play instead.'); waiting = true; }
+        navigator.vibrate?.(80); $('cam').classList.add('got');
+        // fetch song details now so nothing delays the music after the flip
+        info = api('/tracks/' + track.split(':')[2]); info.catch(() => {});
+        setTimeout(() => {
+          if (mine !== round) return;
+          waiting = true; downSince = 0;
+          if (allowed) show('flip');
+          else { show('flip','tap'); say('Motion access is off. Tap to play instead.'); }
+        }, 250);
         return;
       }
     }
@@ -128,39 +146,49 @@ async function scan() {
 window.addEventListener('deviceorientation', e => {
   if (!waiting || e.beta === null) return;
   const facing = Math.cos(e.beta * Math.PI / 180) * Math.cos(e.gamma * Math.PI / 180);
-  if (facing > -0.85) { downSince = 0; return; }
-  if (!downSince) { downSince = Date.now(); setTimeout(() => { if (waiting && downSince) start(); }, 200); }
+  if (facing > -0.75) { downSince = 0; return; }
+  if (!downSince) { downSince = Date.now(); setTimeout(() => { if (waiting && downSince) start(); }, 60); }
 });
 
 async function start(retried) {
   waiting = false;
   const mine = round;
   try {
-    const info = await api('/tracks/' + track.split(':')[2]);
+    const d = await info;
     if (mine !== round) return;
-    const [song, artist, year] = cards[track] || [info.name, info.artists.map(a => a.name).join(', '), 'See card'];
-    const from = Math.floor(Math.random() * Math.max(0, info.duration_ms - LENGTH));
-    onStart = () => {
-      $('song').textContent = song; $('artist').textContent = artist; $('year').textContent = year;
-      show('record','answer','next'); say('');
-      const began = performance.now();
-      (function draw() {
-        if (mine !== round) return;
-        const p = Math.min(1, (performance.now() - began) / LENGTH);
-        $('ring').style.strokeDasharray = `${p * C} ${C}`;
-        if (p < 1) requestAnimationFrame(draw);
-      })();
-      stopTimer = setTimeout(() => player.pause(), LENGTH);
-    };
-    $('ring').style.strokeDasharray = `0 ${C}`;
+    const [song, artist, year] = cards[track] || [d.name, d.artists.map(a => a.name).join(', '), 'See card'];
+    const from = Math.floor(Math.random() * Math.max(0, d.duration_ms - LENGTH));
     await api('/me/player/play?device_id=' + deviceId, { method: 'PUT', body: JSON.stringify({ uris: [track], position_ms: from }) });
-    setTimeout(() => { if (mine === round && onStart) $('tap').hidden = false; }, 3000);
+    // the ring follows the song's real position, so it only moves once sound is playing
+    let first = null, shown = false, busy = false;
+    const asked = Date.now();
+    clearInterval(poll);
+    poll = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      const st = await player.getCurrentState();
+      busy = false;
+      if (mine !== round) return;
+      const live = st && !st.paused && !st.loading && Math.abs(st.position - from) < LENGTH + 5000;
+      if (live && first === null) first = st.position;
+      if (!shown) {
+        if (live && st.position > first) {
+          shown = true; first = st.position;
+          $('song').textContent = song; $('artist').textContent = artist; $('year').textContent = year;
+          show('record','answer','next'); say('');
+        } else if (Date.now() - asked > 3000) $('tap').hidden = false;
+        return;
+      }
+      const p = Math.max(0, Math.min(1, (st.position - first) / LENGTH));
+      $('ring').style.strokeDasharray = `${p * C} ${C}`;
+      if (p >= 1) { clearInterval(poll); player.pause(); }
+    }, 80);
   } catch (e) {
     if (e.status === 404 && !retried) {
       player.disconnect(); await player.connect();
       return setTimeout(() => start(true), 1500);
     }
-    say(e.message); show('scan');
+    say(e.message); show('record','scan');
   }
 }
 
