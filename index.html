@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Song scanner</title>
+<style>
+:root{--bg:#2b1155;--fg:#fff7e8;--hot:#ffcc33}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;text-align:center;padding:24px}
+button{display:block;width:100%;max-width:340px;margin:14px auto;padding:20px;font:700 1.2rem system-ui;border:0;border-radius:999px;background:var(--hot);color:#2b1155}
+button.alt{background:transparent;color:var(--fg);border:2px solid var(--fg);font-size:1rem;padding:12px}
+button:disabled{opacity:.4}
+video{width:100%;max-width:340px;border-radius:16px}
+#codes div{background:#fff;color:#000;margin:60px auto;padding:20px;width:240px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Song scanner</h1>
+<p id="msg" role="status">Log in with Spotify to start.</p>
+<button id="login">Log in to Spotify</button>
+<main id="app" hidden>
+  <video id="video" playsinline muted hidden></video>
+  <button id="scan" disabled>Scan card</button>
+  <button id="play" hidden>Play song</button>
+  <button id="pause" hidden>Pause or resume</button>
+  <button id="make" class="alt">Make 5 test codes</button>
+  <div id="codes"></div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+const CLIENT_ID = 'PASTE_YOUR_CLIENT_ID_HERE';
+const REDIRECT = location.origin + location.pathname;
+const $ = id => document.getElementById(id);
+const say = t => $('msg').textContent = t;
+let player, deviceId, track, stream;
+
+async function login() {
+  const verifier = [...crypto.getRandomValues(new Uint8Array(48))].map(b => b.toString(16).padStart(2,'0')).join('');
+  localStorage.setItem('verifier', verifier);
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+  location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
+    client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT,
+    scope: 'streaming user-read-email user-read-private user-modify-playback-state',
+    code_challenge_method: 'S256', code_challenge: challenge });
+}
+
+async function getToken(params) {
+  const r = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST', body: new URLSearchParams({ client_id: CLIENT_ID, ...params }) });
+  const d = await r.json();
+  if (!r.ok) { localStorage.removeItem('refresh'); throw new Error('Login expired or failed. Reload and log in again.'); }
+  if (d.refresh_token) localStorage.setItem('refresh', d.refresh_token);
+  localStorage.setItem('access', d.access_token);
+  localStorage.setItem('expires', Date.now() + (d.expires_in - 60) * 1000);
+  return d.access_token;
+}
+
+async function token() {
+  if (Date.now() < +localStorage.getItem('expires')) return localStorage.getItem('access');
+  return getToken({ grant_type: 'refresh_token', refresh_token: localStorage.getItem('refresh') });
+}
+
+async function api(path, options = {}) {
+  const r = await fetch('https://api.spotify.com/v1' + path, {
+    ...options, headers: { Authorization: 'Bearer ' + await token() } });
+  if (!r.ok) throw new Error('Spotify said no (error ' + r.status + ').');
+  return r.status === 200 && options.method !== 'PUT' ? r.json() : null;
+}
+
+window.onSpotifyWebPlaybackSDKReady = () => {
+  if (!localStorage.getItem('refresh')) return;
+  player = new Spotify.Player({ name: 'Song scanner', getOAuthToken: cb => token().then(cb) });
+  player.addListener('ready', e => { deviceId = e.device_id; $('scan').disabled = false; say('Ready. Scan a card.'); });
+  ['initialization_error','authentication_error','account_error','playback_error']
+    .forEach(n => player.addListener(n, e => say(n + ': ' + e.message)));
+  player.addListener('autoplay_failed', () => say('Tap "Pause or resume" to start the sound.'));
+  player.connect();
+};
+
+async function scan() {
+  player.activateElement();
+  player.pause();
+  $('play').hidden = $('pause').hidden = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  } catch { return say('Camera blocked. Allow camera access in Safari settings.'); }
+  const v = $('video'), c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+  v.srcObject = stream; v.hidden = false; await v.play();
+  say('Point at the code.');
+  (function tick() {
+    if (v.videoWidth) {
+      c.width = v.videoWidth; c.height = v.videoHeight; x.drawImage(v, 0, 0);
+      const hit = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+      if (hit && /^spotify:track:\w{22}$/.test(hit.data)) {
+        track = hit.data;
+        stream.getTracks().forEach(t => t.stop()); v.hidden = true;
+        $('play').hidden = false; say('Card read.');
+        return;
+      }
+    }
+    requestAnimationFrame(tick);
+  })();
+}
+
+async function play() {
+  player.activateElement();
+  try {
+    await api('/me/player/play?device_id=' + deviceId, { method: 'PUT', body: JSON.stringify({ uris: [track] }) });
+    $('pause').hidden = false; say('Playing. No peeking.');
+  } catch (e) { say(e.message); }
+}
+
+async function makeCodes() {
+  const songs = ['Hey Jude Beatles','Dancing Queen ABBA','Billie Jean Michael Jackson','Mr Brightside Killers','Blinding Lights Weeknd'];
+  $('codes').innerHTML = '';
+  try {
+    for (const q of songs) {
+      const d = await api('/search?type=track&limit=1&q=' + encodeURIComponent(q));
+      const qr = qrcode(0, 'M'); qr.addData(d.tracks.items[0].uri); qr.make();
+      const div = document.createElement('div');
+      div.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 8, scalable: true });
+      $('codes').append(div);
+    }
+    say('Scan these from another screen.');
+  } catch (e) { say(e.message); }
+}
+
+$('login').onclick = login;
+$('scan').onclick = scan;
+$('play').onclick = play;
+$('pause').onclick = () => { player.activateElement(); player.togglePlay(); };
+$('make').onclick = makeCodes;
+
+(async () => {
+  const code = new URLSearchParams(location.search).get('code');
+  try {
+    if (code) {
+      await getToken({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: localStorage.getItem('verifier') });
+      history.replaceState({}, '', REDIRECT);
+    }
+  } catch (e) { say(e.message); }
+  if (localStorage.getItem('refresh')) {
+    $('login').hidden = true; $('app').hidden = false; say('Connecting to Spotify…');
+    const s = document.createElement('script'); s.src = 'https://sdk.scdn.co/spotify-player.js'; document.body.append(s);
+  }
+})();
+</script>
+</body>
+</html>
