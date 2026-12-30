@@ -107,6 +107,11 @@ function sheet(html) { $('pages').insertAdjacentHTML('beforeend', `<section clas
     }
     sheet('<div class="tokens">' + '<div class="token">♪</div>'.repeat(30) + '</div>');
     sheet('');
+    const data = Object.fromEntries(cards.map(c => [c.uri, [c.song, c.artist, c.year]]));
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    link.download = 'cards.json'; link.textContent = 'Download cards.json';
+    $('msg').after(link);
     $('msg').textContent = `${cards.length} cards ready. ${$('flags').children.length} to check.`;
   } catch (e) { $('msg').textContent = e.message; }
 })();
